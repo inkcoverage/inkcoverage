@@ -1,4 +1,5 @@
 """Spot swatches must follow PDF definitions, including misleading ink names."""
+import os
 import shutil
 import sys
 import tempfile
@@ -14,8 +15,8 @@ from pypdf.generic import (ArrayObject, DecodedStreamObject, DictionaryObject,
                            FloatObject, NameObject, NumberObject)
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCAL_GS = ROOT / '.local-runtime/ghostscript-10.08.0/bin/gswin64c.exe'
-GS = str(LOCAL_GS) if LOCAL_GS.exists() else shutil.which('gs')
+LOCAL_GS = ROOT / '.local-runtime/ghostscript-10.08.1/bin/gswin64c.exe'
+GS = os.environ.get('GS_EXECUTABLE') or (str(LOCAL_GS) if LOCAL_GS.exists() else shutil.which('gs'))
 
 
 def spot_fixture(path):

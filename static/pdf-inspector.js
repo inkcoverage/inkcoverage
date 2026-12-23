@@ -91,6 +91,18 @@
     if (item.stroke.kind !== 'None') field(tr('thickness'), item.lineWidthPt === null ? tr('varies') : item.lineWidthPt === 0 ? tr('hairline') : `${size(item.lineWidthPt)} ${unit()}`);
     if (item.layer !== null) field(tr('layer'), packet.layers.find(l => l.id === item.layer)?.name || tr('unnamed'));
     properties.append(fields);
+    if (selected && x1>x0 && y1>y0 && x0>=0 && y0>=0 && x1<=packet.widthPt && y1<=packet.heightPt &&
+        Math.abs(packet.widthPt-state.pdfWidthPt)<0.05 && Math.abs(packet.heightPt-state.pdfHeightPt)<0.05) {
+      const use = text('button', t('box_bounds'), 'ic-action');
+      use.type = 'button';
+      use.addEventListener('click', () => {
+        if (!scope || !sameView(scope) || sourceTimeExpired()) return;
+        const bounds = {x:x0/packet.widthPt,y:y0/packet.heightPt,w:(x1-x0)/packet.widthPt,h:(y1-y0)/packet.heightPt};
+        close();
+        commitCrop(bounds, true);
+      });
+      properties.append(use);
+    }
     if (item.colorWarning) properties.append(text('p', tr('color_warning'), 'inspect-warning'));
     if (item.geometryWarning) properties.append(text('p', tr('geometry_warning'), 'inspect-warning'));
     if (item.type === 'Path') properties.append(text('p', tr('source_note'), 'inspect-selection-note'));

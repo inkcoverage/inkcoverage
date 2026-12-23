@@ -1,15 +1,15 @@
 FROM python:3.12-slim-bookworm AS ghostscript
 
 # Match the locally tested security release; do not rely on an older distro GS.
-ARG GS_VERSION=10.08.0
-ARG GS_RELEASE=gs10080
+ARG GS_VERSION=10.08.1
+ARG GS_RELEASE=gs10081
 ARG GS_BUILD_JOBS=2
-ARG GS_SHA512=8006e2a32d03759a905b9548bdd83d4563173041006750e17e428b9eea24ad519aa4452ceecd7c073d3c420a68bf1b07ccc9e0533b1a05935f6b39ea8d9ce875
+ARG GS_SHA256=d0fd005b1c4bdefdc7f4810c944854475579cd0d64dfdb4aca45203d8744eca8
 RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils && \
     curl --fail --location --output /tmp/gs.tar.xz \
       "https://github.com/ArtifexSoftware/ghostpdl-downloads/releases/download/${GS_RELEASE}/ghostscript-${GS_VERSION}.tar.xz" && \
-    echo "${GS_SHA512}  /tmp/gs.tar.xz" | sha512sum --check --strict && \
+    echo "${GS_SHA256}  /tmp/gs.tar.xz" | sha256sum --check --strict && \
     mkdir /tmp/gs && tar -xJf /tmp/gs.tar.xz -C /tmp/gs --strip-components=1 && \
     cd /tmp/gs && ./configure --prefix=/usr/local --without-x --disable-cups --disable-gtk && \
     make -j"${GS_BUILD_JOBS}" && make install && test "$(/usr/local/bin/gs --version)" = "${GS_VERSION}"

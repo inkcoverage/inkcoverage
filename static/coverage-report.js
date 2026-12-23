@@ -95,7 +95,7 @@
       }
       const cached = previews.get(page), dims = state.pageDimensions[page] || cached;
       const image = page === state.currentPage && state.previewReady ? previewImg.src : cached?.image;
-      return {scope: captureScope(page), averageOwner: average, heatOwner: heat,
+      return {scope: captureScope(page), production: average ? productionSum(average) : 0, excluded: new Set(excludedPlates), averageOwner: average, heatOwner: heat,
         average: average ? structuredClone(average) : null, heat: heat ? structuredClone(heat) : null,
         colorInfo: structuredClone(average?.colorInfo || state.pageColors[page] || null),
         geometry: {...geometry}, widthPt: dims?.widthPt, heightPt: dims?.heightPt, image};
@@ -167,11 +167,14 @@
         for (const ch of channels) {
           const known = /^#[0-9a-f]{6}$/i.test(ch.displayColor || ''), color = known ? ch.displayColor : isSpotColor(ch.name) ? '#bbb' : report.processColors[ch.name] || '#888';
           rows.push([{canvas: [{type: 'rect', x: 0, y: 0, w: 8, h: 8, color, lineColor: '#aaa', lineWidth: .4}], margin: [0, 3, 0, 0]},
-            field(ch.name, {fontSize: 10}), {text: ch.coverage.toFixed(2) + '%', fontSize: 10, alignment: 'right'}]);
+            field(ch.name + (report.excluded.has(ch.name) ? ' (−)' : ''), {fontSize: 10}), {text: ch.coverage.toFixed(2) + '%', fontSize: 10, alignment: 'right'}]);
         }
       }
-      for (const [label, value] of [[t('total_cmyk'), report.average.cmykTotal], [t('total_spot'), report.average.spotTotal], [t('total_grand'), report.average.grandTotal]]) {
+      for (const [label, value] of [[t('total_cmyk'), report.average.cmykTotal], [t('total_spot'), report.average.spotTotal], [t('total_grand'), report.average.grandTotal], [t('production_sum'), report.production]]) {
         rows.push([{text: label, colSpan: 2, bold: true, fontSize: 10}, {}, {text: value.toFixed(2) + '%', bold: true, fontSize: 10, alignment: 'right'}]);
+      }
+      if (report.average.channels.some(ch => report.excluded.has(ch.name))) {
+        sections.push({text: '(−) ' + t('production_note'), fontSize: 9, margin:[0,4,0,6]});
       }
       sections.push({table: {headerRows: 1, dontBreakRows: true, widths: [10, '*', 95], body: rows},
         layout: {hLineWidth: (i, node) => i === 0 || i === 1 || i === node.table.body.length ? 1 : .5,
@@ -196,7 +199,8 @@
     const notes = report.average ? [t('report_average_note')] : [];
     if (info.rgbStatus === 'detected') notes.push(t('report_rgb_note'));
     if (info.rgbStatus === 'unknown') notes.push(t('report_inspection_note'));
-    if (report.heat) notes.push(t('report_limit_note'));
+    if (report.average?.dpi) notes.push(t('results_title') + ' · ' + report.average.dpi + ' dpi');
+    if (report.heat) notes.push(t('report_limit_note') + ' (' + report.heat.data.dpi + ' dpi)');
     sections.push({text: notes.join(' '), fontSize: 8, color: '#777', lineHeight: report.lang === 'zh' ? 1.05 : 1.25});
     const profiles = colorSummary(report.colorInfo).filter(line => !line.startsWith(t('rgb_warning_title') + ':') && !line.startsWith(t('color_unknown_title') + ':'));
     for (const line of profiles) sections.push(field(line, {fontSize: 8, color: '#888', margin: [0, 6, 0, 0]}));

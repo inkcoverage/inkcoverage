@@ -21,3 +21,21 @@
   });
   mobile.addEventListener('change', () => { if (!mobile.matches) close(); });
 })();
+
+// Preserve in-page switching, including open documents, at phone widths.
+(() => {
+  const links = document.querySelector('.ic-ui .lang-switcher');
+  if (!links) return;
+  const picker = document.createElement('select');
+  picker.id = 'mobileLang';
+  picker.dataset.i18nAria = 'language_label';
+  picker.setAttribute('aria-label', links.getAttribute('aria-label'));
+  for (const link of links.querySelectorAll('[data-lang]')) {
+    const option = new Option(link.textContent, link.dataset.lang);
+    option.label = link.getAttribute('aria-label');
+    option.selected = link.classList.contains('active');
+    picker.add(option);
+  }
+  picker.addEventListener('change', () => setLang(picker.value));
+  links.after(picker);
+})();

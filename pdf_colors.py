@@ -318,6 +318,27 @@ class Inspector:
                                 for name in self.ink_names]}
 
 
+def trim_area(page):
+    """Explicit TrimBox only, in displayed MediaBox fractions from top left."""
+    if '/TrimBox' not in page:
+        return None
+    try:
+        x0, y0, x1, y1 = map(float, page.mediabox)
+        left, bottom, right, top = map(float, page.trimbox)
+        if not (x0 <= left < right <= x1 and y0 <= bottom < top <= y1):
+            return None
+        width, height = x1-x0, y1-y0
+        x, y = (left-x0)/width, (y1-top)/height
+        w, h = (right-left)/width, (top-bottom)/height
+        if page.rotation % 90:
+            return None
+        for _ in range((page.rotation % 360)//90):
+            x, y, w, h = 1-y-h, x, h, w
+        return [max(0, x), max(0, y), w, h]
+    except Exception:
+        return None
+
+
 def inspect_pdf(path, page_number):
     with apply_configuration(maximum_declared_stream_length=MAX_BYTES,
             array_based_stream_maximum_output_length=MAX_BYTES,
@@ -326,7 +347,12 @@ def inspect_pdf(path, page_number):
             page_tree_maximum_entries=100, page_tree_maximum_depth=32):
         with open(path, "rb") as stream:
             reader = PdfReader(stream, strict=True)
-            return Inspector(reader).inspect(reader.pages[page_number - 1])
+            page = reader.pages[page_number - 1]
+            info = Inspector(reader).inspect(page)
+            trim = trim_area(page)
+            if trim:
+                info["trimBox"] = trim
+            return info
 
 
 if __name__ == "__main__":

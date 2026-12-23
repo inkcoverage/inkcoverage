@@ -5,6 +5,7 @@ cleanup logs. Persistent manifests survive restart; in-memory leases protect wor
 until the executor actually finishes, including disconnected HTTP requests.
 """
 import json
+import secrets
 import logging
 import math
 import re
@@ -75,17 +76,19 @@ class FileLifetime:
             self.active[path] = 1
             return data
 
-    def ready(self, directory):
+    def ready(self, directory, owner=None):
         with self.lock:
             path = self._safe(directory)
             data = self._read(path)
             if data["state"] != "uploading":
                 raise Unavailable()
+            if owner is not None:
+                data["owner"] = owner
             data["state"] = "ready"
             self._write(path, data)
             return data
 
-    def acquire(self, directory):
+    def acquire(self, directory, owner=None):
         with self.lock:
             path = self._safe(directory)
             if not path.is_dir():
@@ -94,6 +97,9 @@ class FileLifetime:
                 data = self._read(path)
             except (OSError, ValueError, KeyError, TypeError):
                 raise Unavailable() from None
+            # Older, already-open documents retain their original short TTL.
+            if "owner" in data and not secrets.compare_digest(str(data["owner"]), owner or ""):
+                raise Unavailable(404)
             if data["state"] != "ready" or time.time() >= data["expiresAt"]:
                 raise Unavailable()
             if not (path / "upload.pdf").is_file():
@@ -114,6 +120,20 @@ class FileLifetime:
                         self._remove(path)
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
+
+    def revoke(self, directory, owner):
+        """Revoke under the admission lock, leaving leased files to the last worker."""
+        with self.lock:
+            path = self._safe(directory)
+            try:
+                data = self._read(path)
+            except (OSError, ValueError, KeyError, TypeError):
+                raise Unavailable(404) from None
+            if not owner or not secrets.compare_digest(str(data.get("owner", "")), owner):
+                raise Unavailable(404)
+            data["state"] = "abandoned"
+            self._write(path, data)
+            return not self.active.get(path) and self._remove(path)
 
     def discard(self, directory):
         with self.lock:

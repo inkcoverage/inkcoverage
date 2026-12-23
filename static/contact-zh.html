@@ -109,14 +109,14 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:1000;o
     <input type="checkbox" name="botcheck" style="display:none">
 
     <div class="form-group">
-      <label>您的留言 <span style="color:var(--danger)">*</span></label>
+      <label for="msgField">您的留言 <span style="color:var(--danger)">*</span></label>
       <textarea name="message" id="msgField"
         placeholder="告诉我们您的想法、发现的问题、缺少的功能、什么能让您的工作流程更顺畅——或者只是打个招呼。" required></textarea>
     </div>
 
     <div class="form-group">
-      <label>电子邮件 <span class="form-optional">— 可选，仅在您希望收到回复时填写</span></label>
-      <input type="email" name="email" placeholder="your@email.com">
+      <label for="replyEmail">电子邮件 <span class="form-optional">— 可选，仅在您希望收到回复时填写</span></label>
+      <input id="replyEmail" type="email" name="email" placeholder="your@email.com">
     </div>
 
     <p class="contact-privacy" id="contactPrivacy">发送会将消息及可选邮箱提供给 Web3Forms，以便我们阅读和回复。联系数据遵循独立的保留政策，不适用 PDF 的 10 分钟期限。请勿包含保密作品或敏感个人信息。 <a href="/zh/privacy">隐私政策</a></p>

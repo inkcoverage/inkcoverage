@@ -16,13 +16,14 @@ import sys
 import tempfile
 import time
 import uuid
+import hashlib
+import secrets
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -114,12 +115,6 @@ def _upload_capacity(reservations):
 
 
 app.add_middleware(limits.RequestBounds, upload_capacity=_upload_capacity)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 app.add_middleware(OutcomeMiddleware, counters=outcomes)
 app.add_middleware(PrivacyHeaders)
 
@@ -245,7 +240,7 @@ def _find_gs() -> str:
     """Verify the configured processor without exposing installation paths."""
     result = _run_gs([GS_EXECUTABLE, "--version"], 10, "processor_unavailable")
     version = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", result.stdout.strip())
-    if not version or tuple(map(int, version.groups())) < (10, 8, 0):
+    if not version or tuple(map(int, version.groups())) < (10, 8, 1):
         raise ProcessingError("processor_unavailable")
     return GS_EXECUTABLE
 
@@ -282,7 +277,8 @@ def _get_page_dimensions(gs: str, pdf_path: str, page: int) -> tuple[float, floa
         w, h = box[2] - box[0], box[3] - box[1]
         if not (math.isfinite(w) and math.isfinite(h)) or w <= 0 or h <= 0:
             raise ValueError
-        return w, h
+        factor = _get_page_user_unit(gs, pdf_path, page)
+        return w * factor, h * factor
     except ValueError:
         raise ProcessingError("pdf_invalid") from None
 
@@ -302,8 +298,7 @@ def _get_page_user_unit(gs: str, pdf_path: str, page: int) -> float:
 def _raster_command(gs: str, pdf_path: str, page: int, device: str,
                     dpi: int, output: str) -> list[str]:
     width, height = _get_page_dimensions(gs, pdf_path, page)
-    scale = _get_page_user_unit(gs, pdf_path, page)
-    limits.check_raster(width, height, dpi, "preview" if device == "png16m" else "analysis", scale)
+    limits.check_raster(width, height, dpi, "preview" if device == "png16m" else "analysis")
     return [gs, "-q", "-dSAFER", "-dPDFSTOPONERROR", "-dBATCH", "-dNOMEDIAATTRS",
             "-dMaxBitmap=16777216", "-dBufferSpace=16777216",
             "-dNOPAUSE", "-dNOPROMPT", f"-dFirstPage={page}", f"-dLastPage={page}",
@@ -348,7 +343,7 @@ def _spot_display_transform(gs: str):
     executable = Path(shutil.which(gs) or gs).resolve()
     prefix = executable.parent.parent
     for directory in (prefix / "iccprofiles",
-                      prefix / "share/ghostscript/10.08.0/iccprofiles"):
+                      prefix / "share/ghostscript/10.08.1/iccprofiles"):
         try:
             return ImageCms.buildTransform(str(directory / "default_cmyk.icc"),
                                            str(directory / "default_rgb.icc"), "CMYK", "RGB")
@@ -381,13 +376,31 @@ def _spot_display_colors(gs: str, diagnostics: str) -> dict:
     return colors
 
 
-def _run_tiffsep(gs: str, pdf_path: str, page: int, session_dir: str, dpi: int = ANALYSIS_DPI) -> dict:
+def _average_dpi(width, height):
+    """Prefer 600 dpi for labels. Fit large sheets within both existing raster limits."""
+    limits.check_raster(width, height, ANALYSIS_DPI, "analysis")
+    low, high = ANALYSIS_DPI, max(ANALYSIS_DPI, 600)
+    while low < high:
+        mid = (low + high + 1) // 2
+        try:
+            limits.check_raster(width, height, mid, "analysis")
+        except limits.WorkloadError:
+            high = mid - 1
+        else:
+            low = mid
+    return low
+
+
+def _run_tiffsep(gs: str, pdf_path: str, page: int, session_dir: str, dpi: int = ANALYSIS_DPI, *, smooth=False) -> dict:
     output = (Path(session_dir) / "sep.tif").as_posix()
     # Separation names are derived from PDF ink names. Limit the additional
     # device outputs to this newly created job directory, not all of TEMP_DIR.
     cmd = _raster_command(gs, pdf_path, page, "tiffsep", dpi, output)
     cmd.insert(2, f"--permit-file-write={Path(session_dir).as_posix()}/")
     cmd.insert(2, "-dPrintSpotCMYK=true")
+    if smooth:
+        # Keep TAC and preview masks on their own sampling grids.
+        cmd[2:2] = ["-dGraphicsAlphaBits=4", "-dTextAlphaBits=4"]
     token = limits.WORK_DIR.set(Path(session_dir))
     try:
         result = _run_gs(cmd, 120, "analysis_failed")
@@ -427,11 +440,12 @@ def _analyze_tiff_coverage(
             bottom = min(img_height, int((crop_top + crop_height) * scale_y))
             if right <= left or bottom <= top:
                 raise InvalidSelection("Selection is too small at the analysis resolution; select a larger area")
-            pixels = img.load()
+            # Let Pillow sum the 8-bit distribution in bounded strips.
             ink = 0
-            for y in range(top, bottom):
-                if (y - top) % 32 == 0: limits.check_deadline()
-                ink += sum(255 - pixels[x, y] for x in range(left, right))
+            for y in range(top, bottom, 256):
+                limits.check_deadline()
+                with img.crop((left, y, right, min(y + 256, bottom))) as strip:
+                    ink += sum((255 - i) * count for i, count in enumerate(strip.histogram()))
             return round(ink / (255 * (right - left) * (bottom - top)) * 100, 2)
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         if isinstance(exc, InvalidSelection):
@@ -444,12 +458,13 @@ def _analyze_ink_coverage(
     crop_left: float, crop_top: float,
     crop_width: float, crop_height: float,
     pdf_width_pt: float, pdf_height_pt: float,
+    *, dpi=ANALYSIS_DPI,
 ) -> dict:
     session_dir = os.path.join(TEMP_DIR, f"analysis_{uuid.uuid4().hex}")
     files.create(session_dir, scratch=True)
 
     try:
-        spot_colors = _run_tiffsep(gs, pdf_path, page, session_dir) or {}
+        spot_colors = _run_tiffsep(gs, pdf_path, page, session_dir, dpi, smooth=True) or {}
 
         # tiffsep with non-%d output creates named files:
         # sep(Cyan).tif, sep(Magenta).tif, sep(Yellow).tif, sep(Black).tif, sep(SpotName).tif
@@ -494,6 +509,7 @@ def _analyze_ink_coverage(
 # Multilingual index rendering
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=7)
 def _render_index_for_lang(lang: str) -> str:
     source = (BASE_DIR / "static" / "index.html").read_text(encoding="utf-8")
     return render_index(source, lang, MAX_UPLOAD_MB, limits.MAX_DOCUMENT_PAGES)
@@ -676,7 +692,7 @@ async def public_limits():
         "maxUploadMb": MAX_UPLOAD_MB, "maxUploadBytes": MAX_UPLOAD_BYTES,
         "maxDocumentPages": limits.MAX_DOCUMENT_PAGES,
         "previewPixels": limits.MAX_PREVIEW_PIXELS, "analysisPixels": limits.MAX_ANALYSIS_PIXELS,
-        "rasterSide": limits.MAX_RASTER_SIDE, "analysisDpi": ANALYSIS_DPI, "previewDpi": PREVIEW_DPI,
+        "rasterSide": limits.MAX_RASTER_SIDE, "analysisDpi": ANALYSIS_DPI, "maxAnalysisDpi": max(600, ANALYSIS_DPI), "previewDpi": PREVIEW_DPI,
         "jobSeconds": limits.MAX_JOB_SECONDS, "pagesPerAnalysis": 1,
         "allowances": {"upload": limits.UPLOAD_RATE_MAX, "preview": limits.PREVIEW_RATE_MAX, "analysis": RATE_LIMIT_MAX},
         "windowSeconds": limits.RATE_WINDOW,
@@ -714,7 +730,7 @@ async def _write_upload_chunk(output, chunk):
         raise
 
 
-async def _store_upload(file: UploadFile):
+async def _store_upload(file: UploadFile, owner=None):
     if file.content_type not in ("application/pdf", "application/x-pdf"):
         if not (file.filename or "").lower().endswith(".pdf"):
             raise HTTPException(400, "Only PDF files are accepted")
@@ -736,7 +752,7 @@ async def _store_upload(file: UploadFile):
             raise ProcessingError("pdf_invalid")
         def inspect():
             count = _inspect_upload(str(pdf_path))
-            metadata = files.ready(session_dir)
+            metadata = files.ready(session_dir, owner)
             return count, metadata
         handed_to_worker = True
         page_count, metadata = await limits.jobs.run(inspect, on_finished=lambda: files.release(session_dir))
@@ -751,14 +767,40 @@ async def _store_upload(file: UploadFile):
 
 
 @app.post("/api/upload")
-async def upload(request: Request):
+async def upload(request: Request, response: Response):
     if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
         raise HTTPException(400, "Send one PDF as a multipart upload")
     async with request.form(max_files=1, max_fields=0, max_part_size=1024) as form:
         file = form.get("file")
         if not isinstance(file, FormUploadFile):
             raise HTTPException(400, "One PDF file is required")
-        return await _store_upload(file)
+        token = secrets.token_urlsafe(32)
+        result = await _store_upload(file, hashlib.sha256(token.encode()).hexdigest())
+        # Each tab may upload independently. The random cookie is never in the JSON.
+        response.set_cookie("ic_" + result["id"], token, max_age=FILE_TTL_SECONDS,
+                            path="/api/", httponly=True, samesite="strict",
+                            secure=request.url.hostname not in ("localhost", "127.0.0.1", "::1"))
+        return result
+
+
+def _owner(request, document_id):
+    token = request.cookies.get("ic_" + document_id)
+    return hashlib.sha256(token.encode()).hexdigest() if token else None
+
+
+class DeleteRequest(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{32}$", min_length=32, max_length=32)
+
+
+@app.post("/api/delete")
+async def delete_document(req: DeleteRequest, request: Request, response: Response):
+    directory, _ = _session_paths(req.id)
+    try:
+        removed = files.revoke(directory, _owner(request, req.id))
+    except OSError:
+        raise HTTPException(503, "Unable to confirm removal") from None
+    response.delete_cookie("ic_" + req.id, path="/api/")
+    return {"removed": removed}
 
 
 def _inspect_page(gs, pdf_path, page):
@@ -855,7 +897,7 @@ def _object_inspection_job(req, pdf_path):
 @app.post("/api/inspect")
 async def inspect_objects(req: PreviewRequest, request: Request):
     session_dir, pdf_path = _session_paths(req.id)
-    files.acquire(session_dir)
+    files.acquire(session_dir, _owner(request, req.id))
     try:
         limits.rates.take(limits.client_identity(request.scope), "preview", limits.PREVIEW_RATE_MAX)
     except BaseException:
@@ -869,8 +911,7 @@ def _inspector_layer_job(req, session_dir, pdf_path):
     limits.check_disk_space(TEMP_DIR)
     gs = _find_gs()
     width, height = _inspect_page(gs, pdf_path, req.page)
-    unit = _get_page_user_unit(gs, str(pdf_path), req.page)
-    limits.check_raster(width, height, PREVIEW_DPI, 'preview', unit)
+    limits.check_raster(width, height, PREVIEW_DPI, 'preview')
     job_dir = Path(tempfile.mkdtemp(prefix='preview_', dir=session_dir))
     token = limits.WORK_DIR.set(job_dir)
     try:
@@ -886,7 +927,7 @@ def _inspector_layer_job(req, session_dir, pdf_path):
         import base64
         encoded = base64.b64encode(image_path.read_bytes()).decode('ascii')
         limits.check_deadline()
-        return {'page': req.page, 'widthPt': width*unit, 'heightPt': height*unit,
+        return {'page': req.page, 'widthPt': width, 'heightPt': height,
                 'hiddenLayers': sorted(set(req.hiddenLayers)), 'image': f'data:image/png;base64,{encoded}'}
     except subprocess.TimeoutExpired:
         raise HTTPException(422, 'Layer preview took too long. Try a simpler PDF.') from None
@@ -898,7 +939,7 @@ def _inspector_layer_job(req, session_dir, pdf_path):
 @app.post('/api/inspect/layers')
 async def inspector_layers(req: InspectorLayerRequest, request: Request):
     session_dir, pdf_path = _session_paths(req.id)
-    files.acquire(session_dir)
+    files.acquire(session_dir, _owner(request, req.id))
     try:
         limits.rates.take(limits.client_identity(request.scope), 'preview', limits.PREVIEW_RATE_MAX)
     except BaseException:
@@ -911,7 +952,7 @@ async def inspector_layers(req: InspectorLayerRequest, request: Request):
 @app.post("/api/preview")
 async def preview(req: PreviewRequest, request: Request):
     session_dir, pdf_path = _session_paths(req.id)
-    files.acquire(session_dir)
+    files.acquire(session_dir, _owner(request, req.id))
     try:
         limits.rates.take(limits.client_identity(request.scope), "preview", limits.PREVIEW_RATE_MAX)
     except BaseException:
@@ -925,11 +966,12 @@ def _analysis_job(req, pdf_path):
     limits.check_disk_space(TEMP_DIR)
     gs = _find_gs()
     width_pt, height_pt = _inspect_page(gs, pdf_path, req.page)
-    limits.check_raster(width_pt, height_pt, ANALYSIS_DPI, "analysis")
+    dpi = _average_dpi(width_pt, height_pt)
     crop_width, crop_height = _validated_crop(req, width_pt, height_pt)
     try:
         result = _analyze_ink_coverage(gs, str(pdf_path), req.page,
-                 req.cropLeft, req.cropTop, crop_width, crop_height, width_pt, height_pt)
+                 req.cropLeft, req.cropTop, crop_width, crop_height, width_pt, height_pt, dpi=dpi)
+        result["dpi"] = dpi
         result["colorInfo"] = _page_colors(pdf_path, req.page)
         # RGB alternates can be outside the CMYK gamut. Keep their original
         # screen colour when the bounded inspector understands the tint.
@@ -946,7 +988,7 @@ def _analysis_job(req, pdf_path):
 @app.post("/api/analyze")
 async def analyze(req: AnalyzeRequest, request: Request):
     session_dir, pdf_path = _session_paths(req.id)
-    files.acquire(session_dir)
+    files.acquire(session_dir, _owner(request, req.id))
     try:
         limits.rates.take(limits.client_identity(request.scope), "analysis", RATE_LIMIT_MAX)
     except BaseException:
@@ -1015,7 +1057,7 @@ def _ink_limit_job(req, pdf_path):
 
 async def _ink_request(req, request, job, operation):
     session_dir, pdf_path = _session_paths(req.id)
-    files.acquire(session_dir)
+    files.acquire(session_dir, _owner(request, req.id))
     try:
         limits.rates.take(limits.client_identity(request.scope), operation,
                           RATE_LIMIT_MAX if operation == 'analysis' else limits.PREVIEW_RATE_MAX)

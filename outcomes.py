@@ -67,6 +67,15 @@ class PrivacyHeaders:
             if message['type'] == 'http.response.start':
                 headers = MutableHeaders(scope=message)
                 headers['Referrer-Policy'] = 'no-referrer'
+                headers['X-Content-Type-Options'] = 'nosniff'
+                headers['X-Frame-Options'] = 'DENY'
+                headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()'
+                headers['Content-Security-Policy'] = (
+                    "base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; "
+                    "connect-src 'self' https://api.web3forms.com https://*.google-analytics.com "
+                    "https://*.analytics.google.com https://*.googletagmanager.com")
+                if scope.get('scheme') == 'https':
+                    headers['Strict-Transport-Security'] = 'max-age=31536000'
                 if scope.get('path', '').startswith('/api/'):
                     headers['Cache-Control'] = 'no-store'
             await send(message)

@@ -109,14 +109,14 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:1000;o
     <input type="checkbox" name="botcheck" style="display:none">
 
     <div class="form-group">
-      <label>Tu mensaje <span style="color:var(--danger)">*</span></label>
+      <label for="msgField">Tu mensaje <span style="color:var(--danger)">*</span></label>
       <textarea name="message" id="msgField"
         placeholder="Cuéntanos qué piensas, qué falla, qué falta, qué haría tu flujo de trabajo más fácil — o simplemente saluda." required></textarea>
     </div>
 
     <div class="form-group">
-      <label>Correo electrónico <span class="form-optional">— opcional, solo si deseas una respuesta</span></label>
-      <input type="email" name="email" placeholder="tu@correo.com">
+      <label for="replyEmail">Correo electrónico <span class="form-optional">— opcional, solo si deseas una respuesta</span></label>
+      <input id="replyEmail" type="email" name="email" placeholder="tu@correo.com">
     </div>
 
     <p class="contact-privacy" id="contactPrivacy">Al enviar, comparte su mensaje y correo opcional con Web3Forms para que podamos leerlo y responder. Los datos de contacto siguen una política de retención separada, no el plazo de 10 minutos del PDF. No incluya trabajos confidenciales ni datos personales sensibles. <a href="/es/privacy">Política de privacidad</a></p>

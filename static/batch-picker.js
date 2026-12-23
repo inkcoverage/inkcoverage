@@ -27,10 +27,19 @@
     if (!scope || !sameView(scope)) { close(); return; }
     document.getElementById('batchRangeFields').hidden = !rangeMode();
     const bounds = range();
-    document.getElementById('batchDialogCount').textContent = bounds
-      ? formatText('batch_pages_selected', {count: bounds[1] - bounds[0] + 1}) : '';
-    document.getElementById('batchDialogScope').textContent = t(state.crop ? 'batch_selected_scope' : 'batch_full_scope');
-    start.disabled = !available();
+    const count = bounds ? bounds[1] - bounds[0] + 1 : 0;
+    document.getElementById('batchDialogCount').textContent = count
+      ? formatText(count === 1 ? 'page_count_one' : 'batch_pages_selected', {count}) : '';
+    const quota = allowanceData?.allowances.analysis;
+    const time = document.getElementById('timeLeft');
+    const budget = document.getElementById('batchBudget');
+    const over = quota && count > quota.remaining;
+    const message = [quota ? formatText('analysis_remaining', quota) : t('allowance_unknown'),
+      time.hidden ? '' : time.textContent, over ? t('quota_warning') : ''].filter(Boolean).join(' · ');
+    if (budget.textContent !== message) budget.textContent = message;
+    budget.classList.toggle('ending', Boolean(over));
+    document.getElementById('batchDialogScope').textContent = t(state.crop?.fixed ? 'batch_fixed' : state.crop ? 'batch_selected_scope' : 'batch_full_scope');
+    start.disabled = !available() || Boolean(over);
     if (!available()) {
       error.hidden = false;
       error.textContent = t('file_expired_short');
@@ -44,6 +53,7 @@
     from.max = to.max = String(state.pageCount);
     error.hidden = true; error.textContent = '';
     dialog.showModal();
+    refreshAllowance();
     sync();
     form.querySelector('input:checked').focus();
   }
@@ -78,6 +88,7 @@
       (from.checkValidity() && Number(from.value) <= Number(to.value) ? to : from).focus();
       return;
     }
+    if (start.disabled) return;
     const isRange = rangeMode();
     const currentPage = form.elements.batchPagesMode.value === 'current';
     const pages = Array.from({length: bounds[1] - bounds[0] + 1}, (_, index) => bounds[0] + index);

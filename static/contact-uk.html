@@ -105,14 +105,14 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:1000;o
     <input type="checkbox" name="botcheck" style="display:none">
 
     <div class="form-group">
-      <label>Ваше повідомлення <span style="color:var(--danger)">*</span></label>
+      <label for="msgField">Ваше повідомлення <span style="color:var(--danger)">*</span></label>
       <textarea name="message" id="msgField"
         placeholder="Ваша думка, помилки, відсутні функції, ідеї для зручнішої роботи — або просто привітання." required></textarea>
     </div>
 
     <div class="form-group">
-      <label>Електронна пошта <span class="form-optional">— необов’язково, лише для відповіді</span></label>
-      <input type="email" name="email" placeholder="your@email.com">
+      <label for="replyEmail">Електронна пошта <span class="form-optional">— необов’язково, лише для відповіді</span></label>
+      <input id="replyEmail" type="email" name="email" placeholder="your@email.com">
     </div>
 
     <p class="contact-privacy" id="contactPrivacy">Надсилання передає повідомлення й необов’язкову електронну адресу до Web3Forms, щоб ми могли прочитати та відповісти. Контактні дані мають окремі правила зберігання, а не 10-хвилинний термін PDF. Не додавайте конфіденційні макети або чутливі персональні дані. <a href="/uk/privacy">Політика конфіденційності</a></p>

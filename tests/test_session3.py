@@ -163,7 +163,8 @@ class MetadataTests(unittest.TestCase):
     def test_valid_page_count_and_nonzero_origin(self):
         with patch.object(backend.limits, 'execute_processor', return_value=Mock(returncode=0, stdout='3\n')):
             self.assertEqual(backend._get_page_count('gs', 'file.pdf'), 3)
-        with patch.object(backend.limits, 'execute_processor', return_value=Mock(returncode=0, stdout='10\n20\n154\n164')):
+        with patch.object(backend.limits, 'execute_processor', side_effect=[
+                Mock(returncode=0, stdout='10\n20\n154\n164'), Mock(returncode=0, stdout='1')]):
             self.assertEqual(backend._get_page_dimensions('gs', 'file.pdf', 1), (144, 144))
 
 

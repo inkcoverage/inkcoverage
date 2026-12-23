@@ -105,14 +105,14 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:1000;o
     <input type="checkbox" name="botcheck" style="display:none">
 
     <div class="form-group">
-      <label>Votre message <span style="color:var(--danger)">*</span></label>
+      <label for="msgField">Votre message <span style="color:var(--danger)">*</span></label>
       <textarea name="message" id="msgField"
         placeholder="Votre avis, un problème, une fonction manquante, une idée pour simplifier votre travail — ou simplement un bonjour." required></textarea>
     </div>
 
     <div class="form-group">
-      <label>Adresse électronique <span class="form-optional">— facultative, seulement pour recevoir une réponse</span></label>
-      <input type="email" name="email" placeholder="your@email.com">
+      <label for="replyEmail">Adresse électronique <span class="form-optional">— facultative, seulement pour recevoir une réponse</span></label>
+      <input id="replyEmail" type="email" name="email" placeholder="your@email.com">
     </div>
 
     <p class="contact-privacy" id="contactPrivacy">L’envoi transmet votre message et votre adresse facultative à Web3Forms pour nous permettre de lire et répondre. Les données de contact ont leur propre politique de conservation, distincte des 10 minutes du PDF. N’incluez ni fichiers confidentiels ni données personnelles sensibles. <a href="/fr/privacy">Politique de confidentialité</a></p>

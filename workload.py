@@ -279,8 +279,12 @@ class RequestBounds:
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http' or scope.get('method') != 'POST' or scope['path'] not in (
-                '/api/upload', '/api/preview', '/api/inspect', '/api/inspect/layers', '/api/analyze', '/api/ink-limit/channels', '/api/ink-limit', '/api/channel-preview'):
+                '/api/upload', '/api/delete', '/api/preview', '/api/inspect', '/api/inspect/layers', '/api/analyze', '/api/ink-limit/channels', '/api/ink-limit', '/api/channel-preview'):
             return await self.app(scope, receive, send)
+        if any(k.lower() == b'sec-fetch-site' and v not in (b'same-origin', b'none')
+               for k, v in scope['headers']):
+            await JSONResponse({'detail':'Use the analyzer on this site'}, status_code=403)(scope, receive, send)
+            return
         upload = scope['path'] == '/api/upload'
         admitted = False
         started = False

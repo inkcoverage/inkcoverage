@@ -55,7 +55,7 @@
     if (!ready() || dialog.open) return;
     scope = captureScope(); const opening = scope;
     form.elements.inkLimitArea.value = 'full';
-    selection.disabled = !state.crop || state.crop.w <= .01 || state.crop.h <= .01;
+    selection.disabled = !state.crop || !fitsPage(displayCrop());
     setError(''); list.replaceChildren();
     button.setAttribute('aria-expanded', 'true'); dialog.showModal();
     form.querySelector('input[value="full"]').focus();
@@ -188,6 +188,7 @@
     if (channelLoading) status.textContent = t('loading_inks');
     if (dialog.open) validate();
     window.channelPreview?.sync();
+    btnDownloadCsv.disabled = csvPages().length === 0;
     window.coverageReport?.sync();
   }
   button.addEventListener('click', open);
@@ -209,7 +210,11 @@
       event.preventDefault(); (event.shiftKey ? last : first)?.focus();
     }
   });
-  window.inkLimit = {sync, reportEntry: () => current(),
+  window.inkLimit = {sync, restore(entries) {
+      results.clear();
+      for (const entry of entries) results.set(entry.scope.page,entry);
+      sync();
+    }, reportEntry: () => current(),
     reportEntries: () => [...results.values()].filter(entry => sameMeasurement(entry.scope)),
     viewMode: () => current() ? view : 'document'}; sync();
 })();

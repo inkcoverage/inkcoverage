@@ -49,10 +49,10 @@ class ProcessingTests(unittest.TestCase):
                 self.assert_error(code, lambda: backend._get_page_count('gs', 'file.pdf'))
 
     def test_old_or_unrecognized_processor_version_is_unavailable(self):
-        for version in ['10.05.1', 'unknown']:
+        for version in ['10.05.1', '10.08.0', 'unknown']:
             with patch.object(backend.limits, 'execute_processor', return_value=Mock(returncode=0,stdout=version)):
                 self.assert_error('processor_unavailable', backend._find_gs)
-        with patch.object(backend.limits, 'execute_processor', return_value=Mock(returncode=0,stdout='10.08.0')):
+        with patch.object(backend.limits, 'execute_processor', return_value=Mock(returncode=0,stdout='10.08.1')):
             self.assertEqual(backend._find_gs(), backend.GS_EXECUTABLE)
 
     def test_truncated_raster_payloads_are_rejected(self):
@@ -100,14 +100,14 @@ class ProcessingTests(unittest.TestCase):
 
     def test_empty_partial_corrupt_and_mismatched_separations_fail_and_clean_up(self):
         for failure in ['empty','missing','corrupt','mismatch']:
-            def render(gs,pdf,page,directory):
+            def render(gs,pdf,page,directory,*args,**kwargs):
                 if failure != 'empty': self.write_separations(directory, **{failure:'Cyan'})
             with patch.object(backend, '_run_tiffsep', side_effect=render):
                 self.assert_error('analysis_failed', self.analyze)
             self.assertEqual(list(self.root.iterdir()), [])
 
     def test_legitimate_blank_page_is_zero_and_names_preserve_parentheses(self):
-        with patch.object(backend, '_run_tiffsep', side_effect=lambda g,p,n,d:self.write_separations(d)):
+        with patch.object(backend, '_run_tiffsep', side_effect=lambda g,p,n,d,*args,**kwargs:self.write_separations(d)):
             result = self.analyze()
         self.assertEqual(result['grandTotal'], 0)
         self.assertEqual(len(result['channels']), 5)
